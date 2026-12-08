@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# 数据与产物
+data/
+backend/tests/__pycache__/
+
+# Node
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+
+# 环境
+.env
+*.log
+pip_install.log
+
+# 系统文件
+Thumbs.db
+.DS_Store

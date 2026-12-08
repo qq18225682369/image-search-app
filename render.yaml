@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: image-search-app
+    runtime: docker
+    plan: free
+    buildCommand: |
+      # 构建 Next.js 静态导出
+      cd frontend &&
+      npm install &&
+      npm run build &&
+      npx next export -o ../frontend_out || true
+    dockerCommand: python serve.py
+    envVars:
+      - key: NEXT_PUBLIC_API_URL
+        value: ""
+    disk:
+      name: app-data
+      mountPath: /app/data
+      sizeGB: 1
+    healthCheckPath: /health
