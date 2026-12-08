@@ -38,6 +38,8 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [tab, setTab] = useState<"yiwugo" | "1688">("1688");
+  const [cookieInput, setCookieInput] = useState(false);
+  const [cookieVal, setCookieVal] = useState("");
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -46,11 +48,31 @@ export default function Home() {
     setMessage(null);
     setQueryUrl(URL.createObjectURL(file));
     setYgItems([]);
+    setB1688Items([]);
     try {
-      // 后台静默入库本地图库（留存记录），前端不再展示本地结果
-      const fd0 = new FormData();
-      fd0.append("files", file);
-      fetch(`${API}/api/images/upload`, { method: "POST", body: fd0 }).catch(() => {});
+      const fd = new FormData();
+      fd.append("file", file);
+      // 并行：1688 直连 + 义乌购
+      const [r1688, ryg] = await Promise.allSettled([
+        fetch(`${API}/api/1688/search`, { method: "POST", body: fd }),
+        fetch(`${API}/api/yiwugo/search`, { method: "POST", body: fd }),
+      ]);
+      if (r1688.status === "fulfilled" && r1688.value.ok) {
+        const j = await r1688.value.json();
+        setB1688Items(j.results);
+        setTab("1688");
+      } else if (r1688.status === "fulfilled" && r1688.value.status === 503) {
+        const e = await r1688.value.json();
+        setMessage(e.detail || "1688 未配置 Cookie");
+        setCookieInput(true);
+      } else if (r1688.status === "fulfilled") {
+        setMessage("1688 搜索失败，请稍后重试");
+      }
+      if (ryg.status === "fulfilled" && ryg.value.ok) {
+        setYgItems((await ryg.value.json()).results);
+      }
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -95,6 +117,26 @@ export default function Home() {
     },
     [handleFiles]
   );
+
+  const saveCookie = useCallback(async () => {
+    setBusy(true);
+    try {
+      const res = await fetch(`${API}/api/1688/cookie`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cookie: cookieVal }),
+      });
+      if (res.ok) {
+        setCookieInput(false);
+        setMessage("✅ Cookie 已保存，重新上传图片即可搜索 1688");
+      } else {
+        const e = await res.json();
+        setMessage(e.detail || "Cookie 保存失败");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, [cookieVal]);
 
   const load1688 = useCallback(() => {
     // 直接打开 1688 官方以图搜图页（已登录浏览器内自行上传查询图）
@@ -193,16 +235,42 @@ export default function Home() {
           <section className="mt-4">
             {b1688Items.length === 0 ? (
               <div className="rounded border border-[#e5e6e8] bg-white p-8 text-center">
-                <p className="text-sm">1688 官方以图搜图（已登录浏览器直接操作，结果最准）</p>
-                <button
-                  onClick={load1688}
-                  className="mt-4 rounded bg-[#ff4d00] px-6 py-2 text-sm text-white hover:bg-[#e64500]"
-                >
-                  🔎 打开 1688 以图搜图
-                </button>
-                <p className="mt-3 text-xs text-gray-400">
-                  新标签打开后，把查询图上传/粘贴即可搜索
-                </p>
+                {cookieInput ? (
+                  <>
+                    <p className="text-sm font-medium">首次使用：导入 1688 登录 Cookie</p>
+                    <p className="mt-2 text-xs text-gray-500">
+                      浏览器打开 1688 并登录 → F12 → Network 刷新 → 任选一条请求 → 复制 Request Headers 里
+                      Cookie 的完整值 → 粘贴到下面
+                    </p>
+                    <textarea
+                      value={cookieVal}
+                      onChange={(e) => setCookieVal(e.target.value)}
+                      placeholder="粘贴 Cookie..."
+                      className="mt-3 h-24 w-full max-w-xl rounded border border-gray-300 p-2 text-xs"
+                    />
+                    <div className="mt-2 flex justify-center gap-2">
+                      <button onClick={saveCookie} className="rounded bg-[#ff4d00] px-5 py-1.5 text-sm text-white">
+                        保存
+                      </button>
+                      <button
+                        onClick={() => setCookieInput(false)}
+                        className="rounded border border-gray-300 px-5 py-1.5 text-sm"
+                      >
+                        取消
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-sm">上传查询图后自动搜索 1688 同款</p>
+                    <button
+                      onClick={() => setCookieInput(true)}
+                      className="mt-4 rounded bg-[#ff4d00] px-6 py-2 text-sm text-white hover:bg-[#e64500]"
+                    >
+                      ⚙️ 配置 1688 Cookie
+                    </button>
+                  </>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">

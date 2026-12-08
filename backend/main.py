@@ -100,6 +100,31 @@ _yw1688_results: list[dict] = []
 _yw1688_query: str = ""
 
 
+# 1688 mtop 直连搜索（Cookie 模式）
+@app.post("/api/1688/search")
+async def search_1688(file: UploadFile = File(...)):
+    """上传图片 → 1688 mtop 同款搜索。需先 POST /api/1688/cookie 保存登录 Cookie。"""
+    data = await file.read()
+    from . import b1688
+    try:
+        results = b1688.search_by_image(data)
+    except RuntimeError as e:
+        raise HTTPException(503, str(e))
+    except Exception as e:
+        raise HTTPException(502, f"1688 搜索失败: {e}")
+    return {"count": len(results), "results": results}
+
+
+@app.post("/api/1688/cookie")
+async def save_1688_cookie(request: dict):
+    """保存从浏览器复制的 1688 登录 Cookie。body: {"cookie": "..."}"""
+    from . import b1688
+    ok = b1688.set_cookie(request.get("cookie", ""))
+    if not ok:
+        raise HTTPException(400, "Cookie 中未找到 _m_h5_tk，请复制完整 Cookie")
+    return {"ok": True}
+
+
 @app.post("/api/1688/results")
 async def save_1688_results(payload: dict):
     """浏览器 Agent 抓取 1688 结果后回灌。payload: {query, results:[...]}"""
