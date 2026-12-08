@@ -122,7 +122,7 @@ export default function Home() {
       {/* 顶栏 */}
       <header className="border-b border-[#e5e6e8] bg-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3">
-          <span className="text-lg font-semibold">同款搜货工作台</span>
+          <span className="text-lg font-semibold">搜货工作台</span>
           <span className="text-xs text-gray-400">内部工具</span>
         </div>
       </header>
