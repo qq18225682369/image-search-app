@@ -105,7 +105,7 @@ export default function Home() {
         setB1688Items(json.results);
         setMessage(null);
       } else {
-        setMessage("暂无结果。请在 Antigravity 对话中发送「搜1688」，浏览器会自动完成抓取（需要你完成一次登录/验证）。");
+        setMessage("暂无结果。请在本对话中发送「搜1688」发起抓取：Agent 会打开浏览器上传查询图，遇到登录/滑块时需要你手动完成，完成后结果自动回灌。");
       }
     } finally {
       setBusy(false);
