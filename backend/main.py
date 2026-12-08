@@ -14,7 +14,12 @@ from .vector_store import get_store
 app = FastAPI(title="以图搜图", version="0.1.0")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://192.168.1.12:3000",  # 内网同事访问
+        "http://192.168.1.12:8000",
+    ],
     allow_methods=["*"],
     allow_headers=["*"],
 )

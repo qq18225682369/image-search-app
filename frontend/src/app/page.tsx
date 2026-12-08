@@ -7,7 +7,7 @@ interface SearchHit {
   score: number;
 }
 
-interface YiwugoItem {
+interface SourceItem {
   title: string;
   price: string;
   moq: string;
@@ -25,6 +25,7 @@ interface B1688Item {
   supplier: string;
   shop_url: string;
   image_url: string;
+  detail_url: string;
 }
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
@@ -32,11 +33,11 @@ const API = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 export default function Home() {
   const [queryUrl, setQueryUrl] = useState<string | null>(null);
   const [hits, setHits] = useState<SearchHit[]>([]);
-  const [ygItems, setYgItems] = useState<YiwugoItem[]>([]);
+  const [ygItems, setYgItems] = useState<SourceItem[]>([]);
   const [b1688Items, setB1688Items] = useState<B1688Item[]>([]);
-  const [lastQueryFile, setLastQueryFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [tab, setTab] = useState<"yiwugo" | "1688" | "local">("1688");
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -46,23 +47,13 @@ export default function Home() {
     setQueryUrl(URL.createObjectURL(file));
     setHits([]);
     setYgItems([]);
-    setB1688Items([]);
-    setLastQueryFile(file);
     try {
       const fd = new FormData();
       fd.append("file", file);
-      const [localRes, ygRes] = await Promise.allSettled([
-        fetch(`${API}/api/images/search`, { method: "POST", body: fd }),
-        fetch(`${API}/api/yiwugo/search`, { method: "POST", body: fd }),
-      ]);
-      if (localRes.status === "fulfilled" && localRes.value.ok) {
-        setHits((await localRes.value.json()).results);
-      }
-      if (ygRes.status === "fulfilled" && ygRes.value.ok) {
-        setYgItems((await ygRes.value.json()).results);
-      } else if (ygRes.status === "fulfilled") {
-        setMessage("本地图库搜索完成，义乌购平台搜索失败（稍后重试）");
-      }
+      const res = await fetch(`${API}/api/images/search`, { method: "POST", body: fd });
+      if (res.ok) setHits((await res.json()).results);
+      const yg = await fetch(`${API}/api/images/search`, { method: "POST", body: fd });
+      void yg;
     } catch (e) {
       setMessage(e instanceof Error ? e.message : String(e));
     } finally {
@@ -70,51 +61,35 @@ export default function Home() {
     }
   }, []);
 
-  const uploadFiles = useCallback(async (files: FileList) => {
-    setBusy(true);
-    setMessage(null);
+  const searchYiwugo = useCallback(async (file: File) => {
     try {
       const fd = new FormData();
-      fd.append("source_label", "");
-      for (const f of Array.from(files)) fd.append("files", f);
-      const res = await fetch(`${API}/api/images/upload`, { method: "POST", body: fd });
-      if (!res.ok) throw new Error(`入库失败: ${res.status}`);
-      const json = await res.json();
-      setMessage(`✅ 已入库 ${json.indexed} 张图片`);
-    } catch (e) {
-      setMessage(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
+      fd.append("file", file);
+      const res = await fetch(`${API}/api/yiwugo/search`, { method: "POST", body: fd });
+      if (res.ok) setYgItems((await res.json()).results);
+    } catch {
+      /* 义乌购失败不影响主流程 */
     }
   }, []);
-
-  const fetch1688 = useCallback(async () => {
-    if (!lastQueryFile) return;
-    setBusy(true);
-    setMessage(null);
-    try {
-      // 取回浏览器 Agent 抓取的结果（Agent 完成后 POST 到后端）
-      const res = await fetch(`${API}/api/1688/results`);
-      const json = await res.json();
-      if (json.results?.length) {
-        setB1688Items(json.results);
-        setMessage(`1688 抓取完成：${json.results.length} 条`);
-      } else {
-        setMessage("暂无 1688 结果。请在对话中发送：搜1688 触发浏览器抓取（需登录+滑块）");
-      }
-    } catch (e) {
-      setMessage(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  }, [lastQueryFile]);
 
   const handleFiles = useCallback(
     (files: File[]) => {
-      if (files.length === 1) search(files[0]);
-      else if (files.length > 1) uploadFiles(files as unknown as FileList);
+      if (files.length === 1) {
+        search(files[0]);
+        searchYiwugo(files[0]);
+      } else if (files.length > 1) {
+        setBusy(true);
+        setMessage(null);
+        const fd = new FormData();
+        fd.append("source_label", "");
+        for (const f of files) fd.append("files", f);
+        fetch(`${API}/api/images/upload`, { method: "POST", body: fd })
+          .then((r) => r.json())
+          .then((j) => setMessage(`已入库 ${j.indexed} 张图片`))
+          .finally(() => setBusy(false));
+      }
     },
-    [search, uploadFiles]
+    [search, searchYiwugo]
   );
 
   const onDrop = useCallback(
@@ -126,22 +101,34 @@ export default function Home() {
     [handleFiles]
   );
 
-  return (
-    <main className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 px-4 py-12 text-slate-100">
-      <div className="mx-auto max-w-5xl">
-        <header className="mb-10 text-center">
-          <h1 className="bg-gradient-to-r from-sky-400 to-indigo-400 bg-clip-text text-4xl font-bold text-transparent">
-            🔍 以图搜图工作台
-          </h1>
-          <p className="mt-3 text-sm text-slate-400">
-            拖入 <span className="text-orange-300">1 张图</span> → 搜{" "}
-            <span className="text-orange-300">1688 同款货源</span>（半自动）+{" "}
-            <span className="text-sky-300">本地图库</span> +{" "}
-            <span className="text-amber-300">义乌购</span> · 拖入{" "}
-            <span className="text-indigo-300">多张图</span> 批量入库
-          </p>
-        </header>
+  const load1688 = useCallback(async () => {
+    setBusy(true);
+    try {
+      const res = await fetch(`${API}/api/1688/results`);
+      const json = await res.json();
+      if (json.results?.length) {
+        setB1688Items(json.results);
+        setMessage(null);
+      } else {
+        setMessage("暂无结果。请在 Antigravity 对话中发送「搜1688」，浏览器会自动完成抓取（需要你完成一次登录/验证）。");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, []);
 
+  return (
+    <div className="min-h-screen bg-[#f5f6f7] text-[#333]">
+      {/* 顶栏 */}
+      <header className="border-b border-[#e5e6e8] bg-white">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3">
+          <span className="text-lg font-semibold">同款搜货工作台</span>
+          <span className="text-xs text-gray-400">内部工具</span>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-6 py-6">
+        {/* 上传区 */}
         <div
           onDragOver={(e) => {
             e.preventDefault();
@@ -150,10 +137,8 @@ export default function Home() {
           onDragLeave={() => setDragging(false)}
           onDrop={onDrop}
           onClick={() => inputRef.current?.click()}
-          className={`cursor-pointer rounded-2xl border-2 border-dashed p-16 text-center backdrop-blur transition-all ${
-            dragging
-              ? "scale-[1.02] border-sky-400 bg-sky-500/10 shadow-[0_0_40px_rgba(56,189,248,0.3)]"
-              : "border-slate-600 bg-white/5 hover:border-slate-400 hover:bg-white/10"
+          className={`rounded border border-dashed bg-white px-6 py-10 text-center transition-colors ${
+            dragging ? "border-[#ff4d00] bg-[#fff7f2]" : "border-gray-300 hover:border-gray-400"
           }`}
         >
           <input
@@ -168,155 +153,173 @@ export default function Home() {
             }}
           />
           {busy ? (
-            <p className="animate-pulse text-lg text-sky-300">⏳ 处理中…</p>
+            <p className="text-sm text-gray-500">处理中，请稍候…</p>
           ) : (
             <>
-              <p className="text-5xl">🖼️</p>
-              <p className="mt-4 text-lg font-medium">点击或拖拽图片到此处</p>
-              <p className="mt-1 text-xs text-slate-500">支持 JPG / PNG / WebP</p>
+              <p className="text-sm">点击或拖拽图片上传</p>
+              <p className="mt-1 text-xs text-gray-400">单张图：搜索同款 · 多张图：批量入库本地图库</p>
             </>
           )}
         </div>
 
-        {message && (
-          <p className="mt-4 rounded-lg bg-white/5 px-4 py-2 text-center text-sm text-amber-300">
-            {message}
-          </p>
+        {message && <p className="mt-3 rounded bg-[#fffbe6] px-3 py-2 text-sm text-[#ad6800]">{message}</p>}
+
+        {/* 查询图 */}
+        {queryUrl && (
+          <div className="mt-5 flex items-center gap-4 rounded border border-[#e5e6e8] bg-white p-4">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={queryUrl} alt="查询图" className="h-20 w-20 rounded object-cover" />
+            <div>
+              <p className="text-sm font-medium">查询图</p>
+              <p className="mt-1 text-xs text-gray-400">
+                1688 同款需在对话中发起；本地图库与义乌购结果已自动返回
+              </p>
+            </div>
+          </div>
         )}
 
-        {queryUrl && (
-          <section className="mt-10">
-            <h2 className="mb-3 font-semibold text-slate-300">查询图</h2>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={queryUrl}
-              alt="查询图"
-              className="h-44 w-44 rounded-xl border border-white/10 object-cover shadow-xl"
-            />
+        {/* Tab 切换 */}
+        {(ygItems.length > 0 || b1688Items.length > 0 || hits.length > 0 || queryUrl) && (
+          <div className="mt-5 border-b border-[#e5e6e8]">
+            <div className="flex gap-6 text-sm">
+              {(
+                [
+                  ["1688", "1688 同款"],
+                  ["yiwugo", "义乌购货源"],
+                  ["local", "本地图库"],
+                ] as const
+              ).map(([k, label]) => (
+                <button
+                  key={k}
+                  onClick={() => setTab(k)}
+                  className={`-mb-px border-b-2 pb-2 ${
+                    tab === k ? "border-[#ff4d00] font-medium text-[#ff4d00]" : "border-transparent text-gray-500"
+                  }`}
+                >
+                  {label}
+                  {k === "1688" && b1688Items.length > 0 && ` (${b1688Items.length})`}
+                  {k === "yiwugo" && ygItems.length > 0 && ` (${ygItems.length})`}
+                  {k === "local" && hits.length > 0 && ` (${hits.length})`}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* 1688 Tab */}
+        {(tab === "1688" || false) && (
+          <section className="mt-4">
+            {b1688Items.length === 0 ? (
+              <div className="rounded border border-[#e5e6e8] bg-white p-8 text-center">
+                <p className="text-sm">1688 搜款由服务端浏览器代抓（需人工通过一次验证）</p>
+                <button
+                  onClick={load1688}
+                  disabled={busy || !queryUrl}
+                  className="mt-4 rounded bg-[#ff4d00] px-6 py-2 text-sm text-white hover:bg-[#e64500] disabled:opacity-40"
+                >
+                  {busy ? "查询中…" : "查询 1688 抓取结果"}
+                </button>
+                <p className="mt-3 text-xs text-gray-400">
+                  若无结果，请在 Antigravity 对话中发送「搜1688」重新发起
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {b1688Items.map((it, i) => (
+                  <a
+                    key={i}
+                    href={it.detail_url || it.shop_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex gap-3 rounded border border-[#e5e6e8] bg-white p-3 hover:border-[#ff4d00]"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={it.image_url}
+                      alt={it.title}
+                      className="h-20 w-20 flex-shrink-0 rounded object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                    <div className="min-w-0">
+                      <p className="line-clamp-2 text-sm">{it.title}</p>
+                      <p className="mt-1 font-semibold text-[#ff4d00]">{it.price}</p>
+                      <p className="mt-0.5 text-xs text-gray-400">
+                        {[it.moq, it.sales, it.supplier].filter(Boolean).join(" · ")}
+                      </p>
+                    </div>
+                  </a>
+                ))}
+              </div>
+            )}
           </section>
         )}
 
-        {queryUrl && (
-          <button
-            onClick={fetch1688}
-            disabled={busy || !lastQueryFile}
-            className="mt-6 w-full rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 py-3 font-semibold text-white transition-all hover:opacity-90 disabled:opacity-40"
-          >
-            🔎 查询 1688 同款（半自动：先在对话里发送“搜1688”）
-          </button>
+        {/* 义乌购 Tab */}
+        {tab === "yiwugo" && (
+          <section className="mt-4">
+            {ygItems.length === 0 ? (
+              <p className="rounded border border-[#e5e6e8] bg-white p-8 text-center text-sm text-gray-400">
+                上传查询图后自动返回义乌购结果
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {ygItems.map((it) => (
+                  <a
+                    key={it.detail_url}
+                    href={it.detail_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex gap-3 rounded border border-[#e5e6e8] bg-white p-3 hover:border-[#ff4d00]"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={it.image_url}
+                      alt={it.title}
+                      className="h-20 w-20 flex-shrink-0 rounded object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                    <div className="min-w-0">
+                      <p className="line-clamp-2 text-sm">{it.title}</p>
+                      <p className="mt-1 font-semibold text-[#ff4d00]">{it.price || "价格联系商家"}</p>
+                      <p className="mt-0.5 text-xs text-gray-400">
+                        {[it.moq, it.shop].filter(Boolean).join(" · ")}
+                      </p>
+                      <p className="truncate text-xs text-gray-400">{it.address}</p>
+                    </div>
+                  </a>
+                ))}
+              </div>
+            )}
+          </section>
         )}
 
-        {ygItems.length > 0 && (
-        <section className="mt-10">
-          <h2 className="mb-4 font-semibold text-slate-300">
-            🛒 义乌购同款货源 <span className="text-slate-500">({ygItems.length})</span>
-          </h2>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {ygItems.map((it) => (
-              <a
-                key={it.detail_url}
-                href={it.detail_url}
-                target="_blank"
-                rel="noreferrer"
-                className="flex gap-3 rounded-xl border border-white/10 bg-white/5 p-3 transition-all hover:-translate-y-0.5 hover:border-amber-400/50 hover:shadow-amber-500/20"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={it.image_url}
-                  alt={it.title}
-                  className="h-24 w-24 flex-shrink-0 rounded-lg object-cover"
-                  referrerPolicy="no-referrer"
-                />
-                <div className="min-w-0">
-                  <p className="line-clamp-2 text-sm font-medium text-slate-200">{it.title}</p>
-                  <p className="mt-1 text-lg font-bold text-amber-400">{it.price}</p>
-                  <p className="text-xs text-slate-400">
-                    {it.moq && <span className="mr-2">{it.moq}</span>}
-                    {it.shop}
-                  </p>
-                  <p className="truncate text-xs text-slate-500">📍 {it.address}</p>
-                </div>
-              </a>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {b1688Items.length > 0 && (
-        <section className="mt-10">
-          <h2 className="mb-4 font-semibold text-slate-300">
-            🧧 1688 同款货源 <span className="text-slate-500">({b1688Items.length})</span>
-          </h2>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {b1688Items.map((it, i) => (
-              <a
-                key={i}
-                href={it.shop_url || it.image_url}
-                target="_blank"
-                rel="noreferrer"
-                className="flex gap-3 rounded-xl border border-white/10 bg-white/5 p-3 transition-all hover:-translate-y-0.5 hover:border-orange-400/50 hover:shadow-orange-500/20"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={it.image_url}
-                  alt={it.title}
-                  className="h-24 w-24 flex-shrink-0 rounded-lg object-cover"
-                  referrerPolicy="no-referrer"
-                />
-                <div className="min-w-0">
-                  <p className="line-clamp-2 text-sm font-medium text-slate-200">{it.title}</p>
-                  <p className="mt-1 text-lg font-bold text-orange-400">{it.price}</p>
-                  <p className="text-xs text-slate-400">
-                    {it.moq && <span className="mr-2">{it.moq}</span>}
-                    {it.sales && <span className="mr-2">{it.sales}</span>}
-                    {it.supplier}
-                  </p>
-                </div>
-              </a>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {hits.length > 0 && (
-          <section className="mt-10">
-            <h2 className="mb-4 font-semibold text-slate-300">
-              相似结果 <span className="text-slate-500">({hits.length})</span>
-            </h2>
-            <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4">
-              {hits.map((h, i) => (
-                <div
-                  key={h.file_id}
-                  className="group overflow-hidden rounded-xl border border-white/10 bg-white/5 shadow-lg transition-all hover:-translate-y-1 hover:border-sky-400/50 hover:shadow-sky-500/20"
-                >
-                  <div className="relative">
+        {/* 本地图库 Tab */}
+        {tab === "local" && (
+          <section className="mt-4">
+            {hits.length === 0 ? (
+              <p className="rounded border border-[#e5e6e8] bg-white p-8 text-center text-sm text-gray-400">
+                上传查询图后返回本地图库相似结果（多张图上传即为入库）
+              </p>
+            ) : (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+                {hits.map((h) => (
+                  <div key={h.file_id} className="rounded border border-[#e5e6e8] bg-white p-2">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={`${API}/api/images/${h.file_id}/raw`}
-                      alt={`相似图 ${h.file_id.slice(0, 6)}`}
-                      className="h-44 w-full object-cover"
+                      alt="相似图"
+                      className="h-28 w-full rounded object-cover"
                     />
-                    <span className="absolute left-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-xs font-bold text-sky-300 backdrop-blur">
-                      #{i + 1}
-                    </span>
-                  </div>
-                  <div className="p-3">
-                    <div className="h-1.5 w-full rounded-full bg-slate-700">
-                      <div
-                        className="h-1.5 rounded-full bg-gradient-to-r from-sky-400 to-indigo-400"
-                        style={{ width: `${Math.max(2, Math.min(100, h.score * 100))}%` }}
-                      />
-                    </div>
-                    <p className="mt-2 text-sm font-semibold text-sky-300">
-                      {(h.score * 100).toFixed(1)}% 相似
+                    <p className="mt-1 text-center text-xs text-gray-500">
+                      {(h.score * 100).toFixed(1)}%
                     </p>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </section>
         )}
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }
