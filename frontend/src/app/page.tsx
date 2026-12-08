@@ -152,7 +152,7 @@ export default function Home() {
           ) : (
             <>
               <p className="text-sm">点击或拖拽图片上传</p>
-              <p className="mt-1 text-xs text-gray-400">单张图：搜索同款 · 多张图：批量入库本地图库</p>
+              <p className="mt-1 text-xs text-gray-400">单张图：搜索同款 · 多张图：批量入库留存</p>
             </>
           )}
         </div>
@@ -167,7 +167,7 @@ export default function Home() {
             <div>
               <p className="text-sm font-medium">查询图</p>
               <p className="mt-1 text-xs text-gray-400">
-                1688 同款需在对话中发起；本地图库与义乌购结果已自动返回
+                1688 同款需在对话中发起；义乌购结果已自动返回
               </p>
             </div>
           </div>
