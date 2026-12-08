@@ -37,7 +37,7 @@ export default function Home() {
   const [b1688Items, setB1688Items] = useState<B1688Item[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [tab, setTab] = useState<"yiwugo" | "1688" | "local">("1688");
+  const [tab, setTab] = useState<"yiwugo" | "1688">("1688");
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -45,17 +45,12 @@ export default function Home() {
     setBusy(true);
     setMessage(null);
     setQueryUrl(URL.createObjectURL(file));
-    setHits([]);
     setYgItems([]);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch(`${API}/api/images/search`, { method: "POST", body: fd });
-      if (res.ok) setHits((await res.json()).results);
-      const yg = await fetch(`${API}/api/images/search`, { method: "POST", body: fd });
-      void yg;
-    } catch (e) {
-      setMessage(e instanceof Error ? e.message : String(e));
+      // 后台静默入库本地图库（留存记录），前端不再展示本地结果
+      const fd0 = new FormData();
+      fd0.append("files", file);
+      fetch(`${API}/api/images/upload`, { method: "POST", body: fd0 }).catch(() => {});
     } finally {
       setBusy(false);
     }
@@ -186,7 +181,6 @@ export default function Home() {
                 [
                   ["1688", "1688 同款"],
                   ["yiwugo", "义乌购货源"],
-                  ["local", "本地图库"],
                 ] as const
               ).map(([k, label]) => (
                 <button
@@ -199,7 +193,6 @@ export default function Home() {
                   {label}
                   {k === "1688" && b1688Items.length > 0 && ` (${b1688Items.length})`}
                   {k === "yiwugo" && ygItems.length > 0 && ` (${ygItems.length})`}
-                  {k === "local" && hits.length > 0 && ` (${hits.length})`}
                 </button>
               ))}
             </div>
@@ -293,32 +286,7 @@ export default function Home() {
           </section>
         )}
 
-        {/* 本地图库 Tab */}
-        {tab === "local" && (
-          <section className="mt-4">
-            {hits.length === 0 ? (
-              <p className="rounded border border-[#e5e6e8] bg-white p-8 text-center text-sm text-gray-400">
-                上传查询图后返回本地图库相似结果（多张图上传即为入库）
-              </p>
-            ) : (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
-                {hits.map((h) => (
-                  <div key={h.file_id} className="rounded border border-[#e5e6e8] bg-white p-2">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={`${API}/api/images/${h.file_id}/raw`}
-                      alt="相似图"
-                      className="h-28 w-full rounded object-cover"
-                    />
-                    <p className="mt-1 text-center text-xs text-gray-500">
-                      {(h.score * 100).toFixed(1)}%
-                    </p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-        )}
+
       </main>
     </div>
   );
