@@ -96,20 +96,9 @@ export default function Home() {
     [handleFiles]
   );
 
-  const load1688 = useCallback(async () => {
-    setBusy(true);
-    try {
-      const res = await fetch(`${API}/api/1688/results`);
-      const json = await res.json();
-      if (json.results?.length) {
-        setB1688Items(json.results);
-        setMessage(null);
-      } else {
-        setMessage("暂无结果。请在本对话中发送「搜1688」发起抓取：Agent 会打开浏览器上传查询图，遇到登录/滑块时需要你手动完成，完成后结果自动回灌。");
-      }
-    } finally {
-      setBusy(false);
-    }
+  const load1688 = useCallback(() => {
+    // 直接打开 1688 官方以图搜图页（已登录浏览器内自行上传查询图）
+    window.open("https://air.1688.com/kapp/1688-search/pc-image-search/", "_blank");
   }, []);
 
   return (
@@ -204,16 +193,15 @@ export default function Home() {
           <section className="mt-4">
             {b1688Items.length === 0 ? (
               <div className="rounded border border-[#e5e6e8] bg-white p-8 text-center">
-                <p className="text-sm">1688 搜款由服务端浏览器代抓（需人工通过一次验证）</p>
+                <p className="text-sm">1688 官方以图搜图（已登录浏览器直接操作，结果最准）</p>
                 <button
                   onClick={load1688}
-                  disabled={busy || !queryUrl}
-                  className="mt-4 rounded bg-[#ff4d00] px-6 py-2 text-sm text-white hover:bg-[#e64500] disabled:opacity-40"
+                  className="mt-4 rounded bg-[#ff4d00] px-6 py-2 text-sm text-white hover:bg-[#e64500]"
                 >
-                  {busy ? "查询中…" : "查询 1688 抓取结果"}
+                  🔎 打开 1688 以图搜图
                 </button>
                 <p className="mt-3 text-xs text-gray-400">
-                  若无结果，请在 Antigravity 对话中发送「搜1688」重新发起
+                  新标签打开后，把查询图上传/粘贴即可搜索
                 </p>
               </div>
             ) : (
